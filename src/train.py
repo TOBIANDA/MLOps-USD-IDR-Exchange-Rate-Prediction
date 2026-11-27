@@ -123,7 +123,7 @@ def build_features(df: pd.DataFrame) -> Tuple[pd.DataFrame, List[str]]:
     if "spread" in data.columns:
         data["spread_lag_1"] = data["spread"]
 
-    data["day_of_week"] = data["tgl"].dt.dayofweek
+    data["day_of_week"] = data["tgl"].dt.dayofweek.astype(float)
 
     feature_cols = [
         "jual_lag_1",
@@ -374,6 +374,7 @@ def run_experiment_pipeline(
             mlflow.sklearn.log_model(
                 sk_model=model,
                 name="model",
+                code_paths=[str(PROJECT_ROOT / "src")],
                 signature=signature,
                 input_example=input_example,
                 serialization_format="cloudpickle",

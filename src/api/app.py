@@ -89,7 +89,7 @@ def build_inference_features(df: pd.DataFrame) -> pd.DataFrame:
     data["jual_ma_3"] = data["jual"].rolling(window=3).mean()
     data["jual_ma_5"] = data["jual"].rolling(window=5).mean()
     data["jual_diff_1"] = data["jual"] - data["jual"].shift(1)
-    data["day_of_week"] = data["tgl"].dt.dayofweek
+    data["day_of_week"] = data["tgl"].dt.dayofweek.astype(float)
     if "spread" in data.columns:
         data["spread_lag_1"] = data["spread"]
     else:
@@ -356,6 +356,17 @@ def predict_h1() -> Dict[str, Any]:
             latest_features = latest_row[list(model_features)]
         else:
             latest_features = latest_row[INFERENCE_FEATURE_COLS]
+
+    metadata = getattr(model, "metadata", None)
+    if metadata is not None and hasattr(metadata, "get_input_schema"):
+        input_schema = metadata.get_input_schema()
+        if input_schema is not None and hasattr(input_schema, "inputs"):
+            latest_features = latest_features.copy()
+            for col_spec in input_schema.inputs:
+                col_name = getattr(col_spec, "name", None)
+                col_type = getattr(col_spec, "type", None)
+                if col_name and col_name in latest_features.columns and hasattr(col_type, "to_numpy"):
+                    latest_features[col_name] = latest_features[col_name].astype(col_type.to_numpy())
 
     pred_jual = float(model.predict(latest_features)[0])
 

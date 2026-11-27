@@ -173,6 +173,7 @@ def train_and_register_v2(
         model_info = mlflow.sklearn.log_model(
             sk_model=model_v2,
             name="model",
+            code_paths=[str(PROJECT_ROOT / "src")],
             signature=signature,
             input_example=input_example,
             serialization_format="cloudpickle",

@@ -168,6 +168,7 @@ def bootstrap_registry() -> Dict[str, Any]:
             info = mlflow.sklearn.log_model(
                 sk_model=model,
                 name="model",
+                code_paths=[str(PROJECT_ROOT / "src")],
                 signature=signature,
                 input_example=X_train.iloc[:2],
                 serialization_format="cloudpickle",

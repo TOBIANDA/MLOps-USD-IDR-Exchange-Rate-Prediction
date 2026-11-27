@@ -433,7 +433,65 @@ Sistem inferensi produksi dan MLflow Tracking Server telah dikontainerisasi dan 
 
 ---
 
-## ✉️ 12. Undangan Kolaborator Dosen
+## 🚀 12. Model Serving MLflow Models & Horizontal Scaling 3 Replika (LK-10)
+
+Model `USD_IDR_Exchange_Rate_Regressor` **Versi 2** (status **`Production`**, alias `@production` & `@champion`, berbekal modul bundel `src/` melalui `code_paths`) dikemas menjadi REST API standar MLflow (`mlflow.pyfunc.scoring_server`) dan diskalakan secara horizontal menggunakan **3 replika** di belakang reverse proxy **Nginx** (`nginx-lb`).
+
+### A. Registrasi Status Production & Uji Serving Lokal
+1. **Pastikan model berstatus `Production` terdaftar beserta *code bundle* `src/`**:
+   ```bash
+   python src/prepare_production_registry.py
+   ```
+2. **Jalankan server model lokal di port `5001`**:
+   ```bash
+   MLFLOW_TRACKING_URI=sqlite:///mlflow.db mlflow models serve -m "models:/USD_IDR_Exchange_Rate_Regressor/Production" -p 5001 --host 127.0.0.1 --env-manager local
+   ```
+3. **Uji endpoint `/ping` dan `/invocations`** (menggunakan fitur asli BI tanggal `2026-11-20` pada `data/sample_serving_payload.json`):
+   ```bash
+   curl -i http://127.0.0.1:5001/ping
+   curl -X POST http://127.0.0.1:5001/invocations \
+     -H "Content-Type: application/json" \
+     --data-binary "@data/sample_serving_payload.json"
+   # Output: {"predictions": [18368.608976929823]}
+   ```
+
+### B. Kontainerisasi Model dengan `mlflow models build-docker`
+Bangun citra Docker mandiri (`usd-idr-mlflow-model:v2`) yang membungkus artefak MLflow Model Registry `Production` lengkap dengan dependensi *inference server* (`uvicorn` + `nginx` internal):
+```bash
+MLFLOW_TRACKING_URI=sqlite:///mlflow.db mlflow models build-docker \
+  --model-uri "models:/USD_IDR_Exchange_Rate_Regressor/Production" \
+  --name "usd-idr-mlflow-model:v2" \
+  --env-manager local
+```
+
+### C. Akses Endpoint Horizontal Scaling (3 Replika) & Scaling Dinamis
+Berkas `docker-compose.yaml` mendefinisikan layanan `mlflow-model-api` (`deploy.replicas: 3`, port internal `8080`) di belakang `nginx-lb` (`0.0.0.0:8080->8080/tcp`) dalam jaringan `mlops-bridge-network`:
+1. **Nyalakan seluruh stack beserta 3 replika MLflow Model Serving & Load Balancer**:
+   ```bash
+   docker compose up -d
+   docker compose ps
+   ```
+2. **Akses endpoint prediksi MLflow ter-load-balance** (perhatikan header `X-Upstream-Addr` untuk melihat distribusi ke IP masing-masing replika):
+   ```bash
+   curl -i http://localhost:8080/ping
+   curl -i -X POST http://localhost:8080/invocations \
+     -H "Content-Type: application/json" \
+     --data-binary "@data/sample_serving_payload.json"
+   ```
+   *Verifikasi lintas 3 replika*: `python scratch/lk10_verify_lb.py` mengirim 6 permintaan beruntun dan membuktikan seluruh permintaan berhasil (`HTTP 200`) dengan distribusi header `X-Upstream-Addr` ke 3 alamat replika berbeda (`172.18.0.3:8080`, `172.18.0.4:8080`, `172.18.0.5:8080`).
+3. **Cara menambah atau mengurangi jumlah replika secara dinamis saat beban tinggi**:
+   ```bash
+   # Scale up dinamis dari 3 menjadi 5 replika tanpa menghentikan layanan
+   docker compose up -d --scale mlflow-model-api=5
+   docker compose ps mlflow-model-api
+
+   # Kembalikan (scale down) ke 3 replika sesuai konfigurasi standar
+   docker compose up -d --scale mlflow-model-api=3
+   ```
+
+---
+
+## ✉️ 13. Undangan Kolaborator Dosen
 Untuk transparansi monitoring berkala:
 1. Masuk ke tab **Settings** repositori GitHub.
 2. Pilih menu **Collaborators** > **Add people**.
