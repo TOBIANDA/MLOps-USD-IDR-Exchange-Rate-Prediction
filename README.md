@@ -2,18 +2,19 @@
 ### Sistem Prediksi Kurs USD/IDR Berbasis Machine Learning dengan Strategi Continual Learning dan Monitoring MLOps
 
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/TOBIANDA/MLOps-USD-IDR-Exchange-Rate-Prediction)
-![Python Version](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue.svg)
+![Python Version](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
-![Framework](https://img.shields.io/badge/Framework-FastAPI%20%7C%20Scikit--Learn-green.svg)
+![Framework](https://img.shields.io/badge/Framework-FastAPI%20%7C%20MLflow%20%7C%20Scikit--Learn-green.svg)
+![Observability](https://img.shields.io/badge/Observability-Prometheus%20%7C%20Grafana-E6522C.svg)
 ![Branching Strategy](https://img.shields.io/badge/Branching-GitHub%20Flow-orange.svg)
 ![Cookiecutter](https://img.shields.io/badge/Structure-Cookiecutter%20Data%20Science-blueviolet.svg)
 
 ---
 
 ## 📌 1. Deskripsi Proyek
-Repositori ini berisi fondasi teknis dan implementasi pipeline **Machine Learning Operations (MLOps)** untuk peramalan deret waktu (*time-series forecasting*) nilai tukar mata uang **USD/IDR** menggunakan data resmi **Bank Indonesia Web Service**.
+Repositori ini berisi fondasi teknis dan implementasi pipeline **Machine Learning Operations (MLOps)** end-to-end untuk peramalan deret waktu (*time-series forecasting*) nilai tukar mata uang **USD/IDR** menggunakan data resmi **Bank Indonesia Web Service** (475 hari bursa historis asli).
 
-Proyek ini dibangun untuk memenuhi penugasan **Lembar Kerja 02 (LK-02)** pada mata kuliah **MLOps TIF-B 2026**, Fakultas Ilmu Komputer, Universitas Brawijaya.
+Proyek ini dibangun untuk memenuhi rangkaian penugasan **Lembar Kerja 01 hingga Lembar Kerja 11 (LK-01 – LK-11)** pada mata kuliah **MLOps TIF-B 2026**, Fakultas Ilmu Komputer, Universitas Brawijaya.
 
 ### 👤 Identitas Pengembang
 - **Nama**: Tobias Andra Valentino
@@ -41,64 +42,66 @@ Struktur repositori ini mengikuti konvensi industri Data Science dan MLOps terba
 
 ```text
 MLOps-USD-IDR-Exchange-Rate-Prediction/
-├── .devcontainer/                  # Konfigurasi standardisasi GitHub Codespaces
-│   └── devcontainer.json           # Definisi container Python 3.11 & ekstensi VS Code
-├── config/                         # Konfigurasi parameter pipeline & model
-│   └── config.yaml                 # Hyperparameters, paths, dan settings
-├── data/                           # Data storage terstruktur
-│   ├── raw/                        # Data mentah kurs BI (CSV/JSON/timestamped snapshots)
-│   │   ├── usd_idr_raw.csv         # Pointer kanonikal dataset mentah terkini
-│   │   ├── usd_idr_raw_latest.csv  # Alias rilis data mentah terbaru
-│   │   ├── usd_idr_raw_*.csv       # Snapshot berkala non-destruktif ber-timestamp
-│   │   └── ingestion_manifest_*.json # Manifest metadata tiap eksekusi penarikan
-│   ├── processed/                  # Data bersih & fitur siap latih
-│   │   ├── usd_idr_cleaned.csv     # Hasil prapemrosesan & validasi sanitasi perbankan
-│   │   ├── usd_idr_featured.csv    # Matriks fitur hasil feature engineering (26 fitur)
-│   │   └── preprocessing_report.json # Laporan audit pembersihan & missing values
-│   └── exchange_rates.db           # SQLite database telemetri historis kurs (idempotent cache)
-├── docs/                           # Dokumentasi teknis dan arsitektur
-│   ├── architecture.md             # Diagram alur sistem dan modul MLOps
-│   └── data_architecture_diagram.png # Diagram arsitektur pipeline data resolusi tinggi
-├── models/                         # Model registry dan serialisasi artefak
-│   ├── model_champion.pkl          # Model Ridge Regression terlatih
-│   └── model_metadata.json         # Metadata performa & benchmark hurdle
-├── notebooks/                      # Eksplorasi interaktif & eksperimen awal
-│   └── 01_initial_eda.ipynb        # Analisis EDA, autokorelasi, & Random Walk baseline
-├── src/                            # Source code modular produksi
-│   ├── __init__.py
-│   ├── ingest_data.py              # [LK-04] Skrip pengumpul data dinamis otomatis (Bank Indonesia)
-│   ├── preprocess.py               # [LK-04] Skrip prapemrosesan & sanitasi domain finansial
-│   ├── data/                       # Package abstraksi modul data & kompatibilitas Codespaces
-│   │   ├── __init__.py
-│   │   ├── ingest_data.py          # Proxy modular penarikan data
-│   │   └── preprocess.py           # Proxy modular prapemrosesan
-│   ├── ingestion/                  # Core engine penarikan Bank Indonesia & ETL
-│   │   ├── __init__.py
-│   │   ├── fetcher.py              # Worker HTTP SOAP/XML Bank Indonesia
-│   │   └── etl_pipeline.py         # Full DAG ETL pipeline
-│   ├── features/                   # Pipeline rekayasa fitur (lags & rolling statistics)
-│   │   ├── __init__.py
-│   │   └── pipeline.py
-│   ├── models/                     # Modul pelatihan, validasi, dan benchmarking
-│   │   ├── __init__.py
-│   │   └── trainer.py
-│   └── api/                        # REST API serving microservice (FastAPI)
-│       ├── __init__.py
-│       └── app.py
-├── tests/                          # Pengujian otomatis (Unit Testing via Pytest)
-│   ├── __init__.py
-│   ├── test_ingest_and_preprocess.py # [LK-04] Unit test ingestion non-destruktif & prapemrosesan
-│   ├── test_etl.py                 # Validasi DAG ETL pipeline
-│   ├── test_ingestion.py           # Validasi integritas database SQLite
-│   ├── test_features.py            # Validasi zero lookahead bias pada fitur
-│   ├── test_models.py              # Validasi serialisasi dan performa model
-│   └── test_api.py                 # Validasi endpoint REST API
-├── dvc.yaml                        # Spesifikasi DAG pipeline DVC
-├── .dvcignore                      # Aturan pengecualian DVC
-├── .gitignore                      # Python .gitignore standar
-├── LICENSE                         # Lisensi Open-Source MIT
-├── README.md                       # Dokumentasi utama proyek
-└── requirements.txt                # Daftar dependensi produksi & pengujian
+├── .devcontainer/                         # Konfigurasi standardisasi GitHub Codespaces
+│   └── devcontainer.json                  # Definisi container & ekstensi VS Code
+├── .github/workflows/                     # [LK-08] Pipeline CI/CD otomatis "Code as a Trigger"
+│   └── mlops-automation.yaml              # 4 tahap: Pytest -> DVC/Train -> Eval Gate -> Staging
+├── config/                                # Konfigurasi parameter pipeline & model
+│   └── config.yaml                        # Hyperparameters, paths, dan settings
+├── data/                                  # Data storage terstruktur (475 hari bursa asli BI)
+│   ├── raw/                               # Data mentah kurs BI + pointer DVC (.dvc)
+│   │   ├── usd_idr_raw.csv.dvc            # Pointer MD5 DVC (843ba914fd623a74280ecdd5513d4a27)
+│   │   └── ingestion_manifest_*.json      # Manifest metadata tiap eksekusi penarikan
+│   ├── processed/                         # Data bersih & fitur siap latih
+│   │   ├── usd_idr_cleaned.csv            # Hasil prapemrosesan & validasi sanitasi perbankan
+│   │   ├── usd_idr_features.csv           # Matriks fitur bebas lookahead bias
+│   │   └── preprocessing_report.json      # Laporan audit pembersihan & missing values
+│   ├── sample_serving_payload.json        # [LK-10] Payload uji asli BI tanggal 2026-11-20
+│   └── exchange_rates.db                  # SQLite database telemetri historis kurs (475 baris)
+├── docs/                                  # Dokumentasi teknis, diagram, & screenshot asli OS/Web
+├── grafana/                               # [LK-11] Auto-provisioning datasource & dashboard Grafana
+│   ├── provisioning/                      # Datasource Prometheus & provider dashboard YAML
+│   └── dashboards/                        # mlops_usd_idr_observability.json (13 panel)
+├── models/                                # Serialisasi artefak model & laporan evaluasi
+│   ├── model_champion.pkl                 # Model DeltaForecastRegressor (Huber GBR) terlatih
+│   ├── best_model_metadata.json           # Metadata performa kandidat terbaik
+│   └── evaluation_gate_report.json        # Laporan validasi ambang batas LK-01
+├── nginx/                                 # [LK-10] Konfigurasi reverse proxy & load balancer
+│   └── nginx.conf                         # DNS resolver dinamis 127.0.0.11 + X-Upstream-Addr
+├── notebooks/                             # Eksplorasi interaktif & eksperimen awal
+│   └── 01_initial_eda.ipynb               # Analisis EDA, autokorelasi, & Random Walk baseline
+├── src/                                   # Source code modular produksi
+│   ├── ingest_data.py                     # [LK-04] Skrip pengumpul data dinamis otomatis (BI)
+│   ├── preprocess.py                      # [LK-04] Skrip prapemrosesan & sanitasi finansial
+│   ├── train.py / train_v2.py             # [LK-06/07] Eksperimen MLflow & tuning model
+│   ├── evaluate_model.py                  # [LK-08] Gerbang evaluasi otomatis terhadap LK-01
+│   ├── register_staging.py                # [LK-08] Registrasi otomatis model ke stage Staging
+│   ├── bootstrap_docker_registry.py       # [LK-09] Bootstrap Registry pada MLflow Docker
+│   ├── prepare_production_registry.py     # [LK-10] Persiapan model Production self-contained
+│   ├── models/                            # Wrapper DeltaForecastRegressor & trainer
+│   │   ├── delta_wrapper.py               # Pembungkus peramalan perubahan kurs (delta_y)
+│   │   └── trainer.py                     # Pelatihan & evaluasi benchmark
+│   ├── api/                               # REST API serving microservice (FastAPI + /metrics)
+│   │   └── app.py                         # Integrasi MLflow Registry, /predict/h1, /metrics
+│   └── monitoring/                        # [LK-11] Eksposur metrik Prometheus & simulasi beban
+│       ├── mlflow_metrics_app.py          # Pembungkus MLflow PyFunc + /metrics (CPU/RAM/Drift)
+│       └── simulate_workload.py           # Replay historis 120 hari asli BI lintas 3 replika
+├── tests/                                 # Pengujian otomatis (Pytest, 100% pass)
+│   ├── test_api.py                        # Validasi endpoint FastAPI
+│   ├── test_ci_pipeline.py                # Validasi gerbang evaluasi LK-01
+│   ├── test_etl.py / test_ingestion.py    # Validasi ETL & integritas SQLite
+│   ├── test_features.py                   # Validasi zero lookahead bias pada fitur
+│   ├── test_ingest_and_preprocess.py      # Validasi ingesti non-destruktif & prapemrosesan
+│   ├── test_models.py                     # Validasi serialisasi dan performa model
+│   └── test_monitoring.py                 # [LK-11] Validasi exporter /metrics & drift z-score
+├── Dockerfile / Dockerfile.mlflow         # [LK-09] Definisi image FastAPI & MLflow Server
+├── Dockerfile.mlflow-model-monitored      # [LK-11] Image MLflow Model dengan exporter /metrics
+├── docker-compose.yaml                    # [LK-09/10/11] Orkestrasi 8 kontainer + 3 replika
+├── prometheus.yml                         # [LK-11] Konfigurasi scraper dns_sd_configs 5 detik
+├── train.py                               # Entry-point pelatihan pipeline otomatis CI/CD
+├── dvc.yaml                               # Spesifikasi DAG pipeline DVC
+├── requirements.txt / requirements-docker.txt
+└── README.md                              # Dokumentasi utama proyek
 ```
 
 ---
@@ -347,9 +350,9 @@ Akses dokumentasi interaktif Swagger UI di browser: `http://127.0.0.1:8000/docs`
 ## 📊 8. Metrik Evaluasi & Benchmark Random Walk
 
 Sesuai *Efficient Market Hypothesis* (EMH), model Machine Learning wajib dievaluasi terhadap standar industri finansial:
-- **Baseline 1 (Naive Random Walk)**: $y_{t+1} = y_t$
-- **Baseline 2 (Rolling 7-Day Moving Average)**: $y_{t+1} = \frac{1}{7} \sum_{i=0}^6 y_{t-i}$
-- **Candidate ML Model**: Ridge Regression dengan L2 regularization dan fitur momentum autoregresif.
+- **Baseline 1 (Naive Random Walk)**: $y_{t+1} = y_t$ (`MAE = 34.94 IDR`, `RMSE = 43.24 IDR` pada 30 hari uji OOS)
+- **Baseline 2 (Rolling 7-Day Moving Average)**: $y_{t+1} = \frac{1}{7} \sum_{i=0}^6 y_{t-i}$ (`RMSE = 83.74 IDR`)
+- **Production ML Model (Champion v2)**: `DeltaForecastRegressor` (`src/models/delta_wrapper.py`) membungkus `GradientBoostingRegressor` (`loss="huber"`, `n_estimators=30`, `learning_rate=0.05`, `max_depth=2`, `min_samples_leaf=15`) yang mengungguli kedua baseline dengan `MAE = 32.65 IDR` (< batas LK-01 `75 IDR`), `RMSE = 40.22 IDR`, `MAPE = 0.180%` (< `0.5%`), dan `Directional Accuracy = 66.7%` (> `60%`).
 
 ---
 
@@ -478,7 +481,8 @@ Berkas `docker-compose.yaml` mendefinisikan layanan `mlflow-model-api` (`deploy.
      -H "Content-Type: application/json" \
      --data-binary "@data/sample_serving_payload.json"
    ```
-   *Verifikasi lintas 3 replika*: `python scratch/lk10_verify_lb.py` mengirim 6 permintaan beruntun dan membuktikan seluruh permintaan berhasil (`HTTP 200`) dengan distribusi header `X-Upstream-Addr` ke 3 alamat replika berbeda (`172.18.0.3:8080`, `172.18.0.4:8080`, `172.18.0.5:8080`).
+   *Verifikasi lintas 3 replika*: jalankan `python src/monitoring/simulate_workload.py --duration 15 --window-days 30` (atau kirim 6 permintaan beruntun dengan `curl -i -H "Connection: close"`) untuk memverifikasi seluruh permintaan mengembalikan `HTTP 200` dengan distribusi header `X-Upstream-Addr` ke 3 alamat replika berbeda.
+   > **Catatan Clean-Clone**: Pada mesin baru, pastikan langkah **A** (`python src/prepare_production_registry.py`) dan **B** (`mlflow models build-docker --name "usd-idr-mlflow-model:v2" ...`) dijalankan sekali terlebih dahulu sebelum `docker compose up -d --build`, karena `Dockerfile.mlflow-model-monitored` membangun di atas citra `usd-idr-mlflow-model:v2`.
 3. **Cara menambah atau mengurangi jumlah replika secara dinamis saat beban tinggi**:
    ```bash
    # Scale up dinamis dari 3 menjadi 5 replika tanpa menghentikan layanan

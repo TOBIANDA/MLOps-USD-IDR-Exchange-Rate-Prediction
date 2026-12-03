@@ -47,7 +47,7 @@
         "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
         "textMode": "value"
       },
-      "title": "Active Model Replicas",
+      "title": "Active Replicas",
       "type": "stat",
       "targets": [
         {
@@ -86,7 +86,7 @@
         "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
         "textMode": "value"
       },
-      "title": "Total Predictions (/invocations)",
+      "title": "Total Predictions",
       "type": "stat",
       "targets": [
         {
@@ -125,7 +125,7 @@
         "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
         "textMode": "value"
       },
-      "title": "P95 Latency (SLA < 100 ms)",
+      "title": "P95 Latency",
       "type": "stat",
       "targets": [
         {
@@ -163,7 +163,7 @@
         "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
         "textMode": "value"
       },
-      "title": "Latest Prediction USD/IDR",
+      "title": "Latest USD/IDR",
       "type": "stat",
       "targets": [
         {
@@ -202,7 +202,7 @@
         "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
         "textMode": "value"
       },
-      "title": "Input Drift Z-Score (>2.0 Alert)",
+      "title": "Drift Z-Score (>2.0)",
       "type": "stat",
       "targets": [
         {
@@ -241,7 +241,7 @@
         "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
         "textMode": "value"
       },
-      "title": "Rolling MAE (IDR vs 75 Limit)",
+      "title": "Rolling MAE (<75)",
       "type": "stat",
       "targets": [
         {
@@ -516,7 +516,7 @@
         "legend": { "calcs": ["lastNotNull", "max"], "displayMode": "table", "placement": "bottom" },
         "tooltip": { "mode": "multi" }
       },
-      "title": "Model Decay: Online Rolling MAE vs Naive & LK-01 (75 IDR)",
+      "title": "Model Decay: Rolling MAE vs 75 IDR",
       "type": "timeseries",
       "targets": [
         {

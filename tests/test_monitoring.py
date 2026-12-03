@@ -1,17 +1,22 @@
-"""Unit tests for LK-11 Prometheus metrics exporter and observability instrumentation."""
+"""Unit tests for LK-11 Prometheus metrics exporter, drift calculation, and DeltaForecastRegressor."""
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+import numpy as np
+import pandas as pd
+from sklearn.ensemble import GradientBoostingRegressor
 
 from src.api.app import app as fastapi_app
+from src.models.delta_wrapper import DeltaForecastRegressor
 from src.monitoring.mlflow_metrics_app import (
     REF_TRAIN_MEAN_IDR,
     REF_TRAIN_STD_IDR,
+    _extract_lag1,
     instrument_app,
 )
 
 
-def _create_dummy_scoring_app() -> FastAPI:
+def _create_dummy_scoring_app(replica_id: str = "test-replica-1") -> FastAPI:
     dummy = FastAPI()
 
     @dummy.get("/ping")
@@ -24,11 +29,11 @@ def _create_dummy_scoring_app() -> FastAPI:
         pred = float(row["jual_lag_1"]) + 8.26
         return {"predictions": [pred]}
 
-    return instrument_app(dummy, replica_id="test-replica-1")
+    return instrument_app(dummy, replica_id=replica_id)
 
 
 def test_mlflow_metrics_endpoint_exposes_operational_and_drift_series():
-    test_app = _create_dummy_scoring_app()
+    test_app = _create_dummy_scoring_app("test-replica-1")
     client = TestClient(test_app)
 
     payload = {
@@ -74,6 +79,45 @@ def test_mlflow_metrics_endpoint_exposes_operational_and_drift_series():
 
     expected_z = round(abs(18360.35 - REF_TRAIN_MEAN_IDR) / REF_TRAIN_STD_IDR, 4)
     assert f'replica="test-replica-1"}} {expected_z}' in body
+
+
+def test_extract_lag1_supports_dataframe_split_and_rolling_mae_updates():
+    split_bytes = b'{"dataframe_split": {"columns": ["jual_lag_1", "day_of_week"], "data": [[18100.5, 2.0]]}}'
+    assert _extract_lag1(split_bytes) == 18100.5
+
+    test_app = _create_dummy_scoring_app("test-replica-rolling")
+    client = TestClient(test_app)
+    for actual_target in (18378.61, 18388.61):
+        resp = client.post(
+            "/invocations",
+            json={"dataframe_records": [{"jual_lag_1": 18360.35}]},
+            headers={"X-Actual-Target": str(actual_target)},
+        )
+        assert resp.status_code == 200
+    metrics_text = client.get("/metrics").text
+    # Errors are |18378.61 - 18368.61| = 10.0 and |18388.61 - 18368.61| = 20.0 -> mean = 15.0
+    assert 'mlflow_model_rolling_mae_idr{replica="test-replica-rolling"} 15.0' in metrics_text
+
+
+def test_delta_forecast_regressor_predicts_level_from_lag1():
+    from pathlib import Path
+    from src.train import build_features, load_dataset
+
+    raw_df = load_dataset(Path("data/raw/usd_idr_raw.csv"), use_db_fallback=True)
+    feat_df, feature_cols = build_features(raw_df)
+    X_train = feat_df.iloc[:-10][feature_cols]
+    y_train = feat_df.iloc[:-10]["target_jual"].values
+    X_val = feat_df.iloc[-10:][feature_cols]
+    y_val = feat_df.iloc[-10:]["target_jual"].values
+
+    model = DeltaForecastRegressor(
+        GradientBoostingRegressor(n_estimators=20, max_depth=2, loss="huber", random_state=42)
+    )
+    model.fit(X_train, y_train)
+    preds = model.predict(X_val)
+    assert preds.shape == (10,)
+    mae = float(np.mean(np.abs(preds - y_val)))
+    assert mae < 75.0, f"DeltaForecastRegressor MAE exceeded LK-01 threshold: {mae:.2f}"
 
 
 def test_fastapi_service_exposes_metrics():
