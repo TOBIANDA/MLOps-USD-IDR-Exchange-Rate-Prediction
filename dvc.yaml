@@ -1,0 +1,30 @@
+stages:
+  preprocess:
+    cmd: python src/preprocess.py
+    deps:
+      - data/raw/usd_idr_raw.csv
+      - src/preprocess.py
+    outs:
+      - data/processed/usd_idr_cleaned.csv:
+          cache: false
+
+  train:
+    cmd: python train.py --data-path data/raw/usd_idr_raw.csv --tracking-uri sqlite:///mlflow.db --no-register
+    deps:
+      - data/raw/usd_idr_raw.csv
+      - train.py
+      - src/models/delta_wrapper.py
+    outs:
+      - models/best_model_metadata.json:
+          cache: false
+      - models/experiments_comparison.json:
+          cache: false
+
+  evaluate:
+    cmd: python src/evaluate_model.py
+    deps:
+      - models/best_model_metadata.json
+      - src/evaluate_model.py
+    metrics:
+      - models/evaluation_gate_report.json:
+          cache: false

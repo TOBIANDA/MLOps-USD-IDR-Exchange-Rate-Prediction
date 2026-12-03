@@ -23,17 +23,52 @@ except ImportError:  # pragma: no cover
     psutil = None
 
 DEFAULT_MODEL_PATH = os.getenv("MODEL_PATH", "/opt/ml/model")
+DEFAULT_METADATA_PATH = os.getenv("MODEL_METADATA_PATH", "/opt/mlflow/models/best_model_metadata.json")
+
+
+def _load_baseline_config() -> dict:
+    """Load drift & evaluation baselines dynamically from metadata JSON / env vars with BI 440d fallback."""
+    cfg = {
+        "ref_train_mean_idr": float(os.getenv("REF_TRAIN_MEAN_IDR", "16943.60")),
+        "ref_train_std_idr": float(os.getenv("REF_TRAIN_STD_IDR", "617.40")),
+        "validated_test_mae_idr": float(os.getenv("VALIDATED_TEST_MAE_IDR", "32.65")),
+        "validated_test_rmse_idr": float(os.getenv("VALIDATED_TEST_RMSE_IDR", "40.22")),
+        "validated_test_mape_pct": float(os.getenv("VALIDATED_TEST_MAPE_PCT", "0.180")),
+        "validated_dir_acc_pct": float(os.getenv("VALIDATED_DIR_ACC_PCT", "66.7")),
+        "naive_rw_mae_idr": float(os.getenv("NAIVE_RW_MAE_IDR", "34.94")),
+        "lk01_mae_threshold_idr": float(os.getenv("LK01_MAE_THRESHOLD_IDR", "75.0")),
+        "lk01_latency_sla_seconds": float(os.getenv("LK01_LATENCY_SLA_SECONDS", "0.100")),
+    }
+    meta_file = Path(DEFAULT_METADATA_PATH)
+    if meta_file.exists():
+        try:
+            meta = json.loads(meta_file.read_text(encoding="utf-8"))
+            metrics = meta.get("metrics", {})
+            if "MAE" in metrics:
+                cfg["validated_test_mae_idr"] = float(metrics["MAE"])
+            if "RMSE" in metrics:
+                cfg["validated_test_rmse_idr"] = float(metrics["RMSE"])
+            if "MAPE_pct" in metrics:
+                cfg["validated_test_mape_pct"] = float(metrics["MAPE_pct"])
+            if "Directional_Accuracy_pct" in metrics:
+                cfg["validated_dir_acc_pct"] = float(metrics["Directional_Accuracy_pct"])
+        except Exception:
+            pass
+    return cfg
+
+
+_BASELINE_CFG = _load_baseline_config()
 
 # Genuine Bank Indonesia 440-day training split baseline & LK-01 thresholds
-REF_TRAIN_MEAN_IDR = 16943.60
-REF_TRAIN_STD_IDR = 617.40
-VALIDATED_TEST_MAE_IDR = 32.65
-VALIDATED_TEST_RMSE_IDR = 40.22
-VALIDATED_TEST_MAPE_PCT = 0.180
-VALIDATED_DIR_ACC_PCT = 66.7
-NAIVE_RW_MAE_IDR = 34.94
-LK01_MAE_THRESHOLD_IDR = 75.0
-LK01_LATENCY_SLA_SECONDS = 0.100
+REF_TRAIN_MEAN_IDR = _BASELINE_CFG["ref_train_mean_idr"]
+REF_TRAIN_STD_IDR = _BASELINE_CFG["ref_train_std_idr"]
+VALIDATED_TEST_MAE_IDR = _BASELINE_CFG["validated_test_mae_idr"]
+VALIDATED_TEST_RMSE_IDR = _BASELINE_CFG["validated_test_rmse_idr"]
+VALIDATED_TEST_MAPE_PCT = _BASELINE_CFG["validated_test_mape_pct"]
+VALIDATED_DIR_ACC_PCT = _BASELINE_CFG["validated_dir_acc_pct"]
+NAIVE_RW_MAE_IDR = _BASELINE_CFG["naive_rw_mae_idr"]
+LK01_MAE_THRESHOLD_IDR = _BASELINE_CFG["lk01_mae_threshold_idr"]
+LK01_LATENCY_SLA_SECONDS = _BASELINE_CFG["lk01_latency_sla_seconds"]
 
 REQUESTS_TOTAL = Counter(
     "mlflow_model_requests_total",

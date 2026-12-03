@@ -1,0 +1,47 @@
+groups:
+  - name: mlops_usd_idr_alerts
+    interval: 5s
+    rules:
+      - alert: USDIDRDataDriftDetected
+        expr: max(mlflow_model_input_drift_zscore) > 2.0
+        for: 10s
+        labels:
+          severity: warning
+          component: ml-model
+          lk_ref: LK-01-3.4
+        annotations:
+          summary: "Covariate Shift Data Drift detected on USD/IDR input (Z-Score > 2.0)"
+          description: "Input feature jual_lag_1 shifted {{ $value | printf \"%.2f\" }} standard deviations away from the 440-day BI training mean (Rp16,943.60)."
+
+      - alert: USDIDRModelDecayRollingMAE
+        expr: avg(mlflow_model_rolling_mae_idr) > 75.0
+        for: 30s
+        labels:
+          severity: critical
+          component: ml-model
+          lk_ref: LK-01-5.1
+        annotations:
+          summary: "Model Decay: Online Rolling MAE breached LK-01 75 IDR maximum threshold"
+          description: "Online 14-sample Rolling MAE reached {{ $value | printf \"%.2f\" }} IDR (> 75 IDR). Trigger automated Continuous Training (LK-08)."
+
+      - alert: USDIDRHighInferenceLatencySLA
+        expr: histogram_quantile(0.95, sum by (le) (rate(mlflow_model_inference_latency_seconds_bucket[1m]))) > 0.1
+        for: 30s
+        labels:
+          severity: warning
+          component: serving-api
+          lk_ref: LK-01-5.1
+        annotations:
+          summary: "Inference P95 latency exceeded LK-01 100 ms SLA"
+          description: "Cluster P95 latency is {{ $value | printf \"%.3f\" }}s (> 0.100s). Consider scaling mlflow-model-api replicas."
+
+      - alert: MLflowModelReplicaDown
+        expr: count(up{job="mlflow-model-api"} == 1) < 3
+        for: 15s
+        labels:
+          severity: critical
+          component: horizontal-scaling
+          lk_ref: LK-10
+        annotations:
+          summary: "Active MLflow model serving replicas dropped below 3"
+          description: "Only {{ $value }} healthy mlflow-model-api replicas are currently UP (expected 3)."

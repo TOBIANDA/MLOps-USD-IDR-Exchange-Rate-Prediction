@@ -518,8 +518,9 @@ Untuk memantau metrik operasional dan kesehatan model secara proaktif, stack Doc
    python src/monitoring/simulate_workload.py --duration 65 --window-days 120
    ```
 3. **Buka dashboard Grafana** pada `http://localhost:3000` (otomatis terhubung ke datasource Prometheus dengan dashboard **MLOps USD/IDR Model Observability & Drift Monitoring**):
-   - **Data Drift Alert**: Terpicu ketika *Covariate Shift Z-Score* melampaui ambang `2.0` standar deviasi terhadap rata-rata data latih 440 hari (`Rp16.943,60 ± Rp617,40`; pada data `2026-11-20` Rp18.360,35 tercatat `Z = 2.29`).
-   - **Model Decay Monitor**: Membandingkan *Online Rolling MAE* terhadap baseline *Naive Random Walk* (`34.94 IDR`) dan batas maksimal SLA **LK-01** (`75 IDR`). Apabila Rolling MAE melampaui kedua batas tersebut, pipeline Continuous Training (`LK-08`) dipicu untuk melatih ulang model pada rezim kurs terkini.
+   - **Data Drift Alert**: Terpicu ketika *Covariate Shift Z-Score* melampaui ambang `2.0` standar deviasi terhadap rata-rata data latih 440 hari (`Rp16.943,60 ± Rp617,40`; pada data `2026-11-20` Rp18.360,35 tercatat `Z = 2.29`), dievaluasi secara proaktif melalui aturan peringatan pada `alert_rules.yml` (`http://localhost:9090/alerts`).
+   - **Model Decay Monitor & Closed-Loop Trigger**: Membandingkan *Online Rolling MAE* terhadap baseline *Naive Random Walk* (`34.94 IDR`) dan batas maksimal SLA **LK-01** (`75 IDR`). Jalankan pengontrol otomatis `python src/monitoring/drift_trigger.py` (atau tambahkan `--execute`) untuk mengkueri Prometheus secara terprogram dan memicu pipeline retraining (`LK-08`) saat terjadi degradasi performa.
+   - **Reproduksi Pipeline DVC**: Jalankan `dvc dag` atau `dvc repro` berbasis `dvc.yaml` (`preprocess → train → evaluate`) untuk mengeksekusi ulang seluruh tahap secara deterministik.
 
 ---
 

@@ -126,3 +126,52 @@ def test_fastapi_service_exposes_metrics():
     assert res.status_code == 200
     assert "fastapi_service_requests_total" in res.text
     assert "fastapi_service_latency_seconds" in res.text
+
+
+def test_drift_trigger_policy_decisions():
+    from src.monitoring.drift_trigger import evaluate_trigger_policy
+
+    healthy = evaluate_trigger_policy(1.1, 31.5, 12.0, 3)
+    assert healthy["action"] == "HEALTHY"
+    assert not healthy["should_retrain"]
+
+    drift_only = evaluate_trigger_policy(2.29, 31.9, 9.8, 3)
+    assert drift_only["action"] == "DRIFT_WARNING_MONITOR"
+    assert not drift_only["should_retrain"]
+
+    retrain_decay = evaluate_trigger_policy(2.29, 38.5, 10.0, 3)
+    assert retrain_decay["action"] == "RETRAIN_REQUIRED"
+    assert retrain_decay["should_retrain"]
+
+    retrain_mae = evaluate_trigger_policy(0.9, 80.0, 10.0, 3)
+    assert retrain_mae["action"] == "RETRAIN_REQUIRED"
+    assert retrain_mae["should_retrain"]
+
+    scale_up = evaluate_trigger_policy(1.0, 30.0, 125.0, 3)
+    assert scale_up["action"] == "SCALE_UP_REQUIRED"
+
+
+def test_observability_and_pipeline_configs_valid():
+    import json
+    from pathlib import Path
+    import yaml
+
+    prom = yaml.safe_load(Path("prometheus.yml").read_text(encoding="utf-8"))
+    assert "alert_rules.yml" in prom.get("rule_files", [])
+
+    alerts = yaml.safe_load(Path("alert_rules.yml").read_text(encoding="utf-8"))
+    alert_names = {r["alert"] for r in alerts["groups"][0]["rules"]}
+    assert {
+        "USDIDRDataDriftDetected",
+        "USDIDRModelDecayRollingMAE",
+        "USDIDRHighInferenceLatencySLA",
+        "MLflowModelReplicaDown",
+    }.issubset(alert_names)
+
+    dvc_cfg = yaml.safe_load(Path("dvc.yaml").read_text(encoding="utf-8"))
+    assert {"preprocess", "train", "evaluate"}.issubset(dvc_cfg.get("stages", {}).keys())
+
+    dash = json.loads(
+        Path("grafana/dashboards/mlops_usd_idr_observability.json").read_text(encoding="utf-8")
+    )
+    assert len(dash["panels"]) == 13

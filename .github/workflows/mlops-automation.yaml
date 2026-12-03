@@ -32,6 +32,34 @@ jobs:
         run: |
           pytest tests/ -v --tb=short
 
+      - name: Validate infrastructure & observability configs (Compose, Prometheus, Grafana, DVC)
+        run: |
+          docker compose config --quiet
+          python - << 'EOF'
+          import json, yaml
+          from pathlib import Path
+
+          for yf in [
+              "docker-compose.yaml",
+              "prometheus.yml",
+              "alert_rules.yml",
+              "dvc.yaml",
+              "grafana/provisioning/datasources/prometheus.yml",
+              "grafana/provisioning/dashboards/dashboards.yml",
+          ]:
+              data = yaml.safe_load(Path(yf).read_text(encoding="utf-8"))
+              assert data is not None, f"Empty YAML: {yf}"
+              print(f"YAML OK: {yf}")
+
+          for jf in [
+              "grafana/dashboards/mlops_usd_idr_observability.json",
+              "data/sample_serving_payload.json",
+          ]:
+              data = json.loads(Path(jf).read_text(encoding="utf-8"))
+              assert data, f"Empty JSON: {jf}"
+              print(f"JSON OK: {jf}")
+          EOF
+
   automated-training:
     name: "Stage 2: Automated Training (DVC + train.py)"
     needs: automated-testing
