@@ -1,0 +1,16 @@
+FROM usd-idr-mlflow-model:v2
+
+RUN pip install --no-cache-dir "prometheus-client>=0.20.0" "psutil>=5.9.0"
+
+WORKDIR /opt/mlflow
+COPY src/monitoring/ /opt/mlflow/monitoring/
+
+ENV MODEL_PATH=/opt/ml/model \
+    PYTHONPATH=/opt/mlflow \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+EXPOSE 8080
+
+ENTRYPOINT []
+CMD ["uvicorn", "monitoring.mlflow_metrics_app:app", "--host", "0.0.0.0", "--port", "8080", "--workers", "1"]

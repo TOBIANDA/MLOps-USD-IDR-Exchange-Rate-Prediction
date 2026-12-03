@@ -491,7 +491,35 @@ Berkas `docker-compose.yaml` mendefinisikan layanan `mlflow-model-api` (`deploy.
 
 ---
 
-## ✉️ 13. Undangan Kolaborator Dosen
+## 📊 13. Observabilitas & Monitoring Operasional dengan Prometheus dan Grafana (LK-11)
+
+Untuk memantau metrik operasional dan kesehatan model secara proaktif, stack Docker Compose diperluas menjadi **8 kontainer terintegrasi** dengan menambahkan eksposur metrik Prometheus `/metrics` pada setiap replika model MLflow (`Dockerfile.mlflow-model-monitored` + `src/monitoring/mlflow_metrics_app.py`), layanan scraper **Prometheus**, serta visualisasi **Grafana** terotomatisasi.
+
+### A. Endpoint Observabilitas
+| Layanan | Kontainer | Port / Endpoint | Fungsi |
+| :--- | :--- | :--- | :--- |
+| **Model Serving Exporter** | `mlops-mlflow-model-api-1..3` | `http://localhost:8080/metrics` | Eksposur latensi, RPS, CPU/RAM (`psutil`), skor prediksi, Covariate Shift Z-Score, dan Rolling MAE |
+| **FastAPI Metrics** | `mlops-api-service` | `http://localhost:8000/metrics` | Eksposur metrik permintaan dan latensi layanan orkestrator FastAPI |
+| **Prometheus** | `mlops-prometheus` | `http://localhost:9090` (`http://localhost:9090/targets`) | Pengambilan (*scraping*) berkala tiap 5 detik lintas 3 replika via `dns_sd_configs` pada `prometheus.yml` |
+| **Grafana Dashboard** | `mlops-grafana` | `http://localhost:3000` (User/Pass: `admin` / `admin`) | Visualisasi KPI SLA, RPS per replika, P50/P95 Latency, CPU/RAM, Data Drift Z-Score, dan Model Decay MAE |
+
+### B. Menjalankan Simulasi Beban Asli Bank Indonesia Lintas 3 Replika
+1. **Bangun dan nyalakan 8 kontainer layanan beserta monitoring stack**:
+   ```bash
+   docker compose up -d --build
+   docker compose ps
+   ```
+2. **Jalankan pemutaran historis data asli BI** (`120` hari bursa hingga `2026-11-20`, `240` request) untuk mengamati distribusi beban di ketiga replika dan deteksi *Data Drift*:
+   ```bash
+   python src/monitoring/simulate_workload.py --duration 65 --window-days 120
+   ```
+3. **Buka dashboard Grafana** pada `http://localhost:3000` (otomatis terhubung ke datasource Prometheus dengan dashboard **MLOps USD/IDR Model Observability & Drift Monitoring**):
+   - **Data Drift Alert**: Terpicu ketika *Covariate Shift Z-Score* melampaui ambang `2.0` standar deviasi terhadap rata-rata data latih 440 hari (`Rp16.943,60 ± Rp617,40`; pada data `2026-11-20` Rp18.360,35 tercatat `Z = 2.29`).
+   - **Model Decay Monitor**: Membandingkan *Online Rolling MAE* terhadap baseline *Naive Random Walk* (`34.94 IDR`) dan batas maksimal SLA **LK-01** (`75 IDR`). Apabila Rolling MAE melampaui kedua batas tersebut, pipeline Continuous Training (`LK-08`) dipicu untuk melatih ulang model pada rezim kurs terkini.
+
+---
+
+## ✉️ 14. Undangan Kolaborator Dosen
 Untuk transparansi monitoring berkala:
 1. Masuk ke tab **Settings** repositori GitHub.
 2. Pilih menu **Collaborators** > **Add people**.

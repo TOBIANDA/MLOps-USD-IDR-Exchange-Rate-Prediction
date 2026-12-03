@@ -16,7 +16,8 @@ import joblib
 import numpy as np
 import pandas as pd
 import requests
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -36,6 +37,41 @@ app = FastAPI(
     description="Production REST API for Bank Indonesia USD/IDR Exchange Rate Continual Forecasting.",
     version="2.0.0",
 )
+
+FASTAPI_REQUESTS_TOTAL = Counter(
+    "fastapi_service_requests_total",
+    "Total HTTP requests served by FastAPI orchestrator service",
+    ["method", "endpoint", "status"],
+)
+FASTAPI_LATENCY_SECONDS = Histogram(
+    "fastapi_service_latency_seconds",
+    "Latency distribution in seconds for FastAPI service",
+    ["endpoint"],
+)
+FASTAPI_LATEST_PRED_IDR = Gauge(
+    "fastapi_service_latest_prediction_idr",
+    "Latest H+1 kurs jual prediction produced by FastAPI service",
+)
+
+
+@app.middleware("http")
+async def fastapi_metrics_middleware(request: Request, call_next):
+    endpoint = request.url.path
+    if endpoint == "/metrics":
+        return await call_next(request)
+    start = time.perf_counter()
+    response = await call_next(request)
+    elapsed = time.perf_counter() - start
+    FASTAPI_REQUESTS_TOTAL.labels(
+        method=request.method, endpoint=endpoint, status=str(response.status_code)
+    ).inc()
+    FASTAPI_LATENCY_SECONDS.labels(endpoint=endpoint).observe(elapsed)
+    return response
+
+
+@app.get("/metrics", include_in_schema=False)
+def prometheus_metrics() -> Response:
+    return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 MODEL_DIR = PROJECT_ROOT / "models" if (PROJECT_ROOT / "models").exists() else PROJECT_ROOT / "data" / "models"
 MODEL_PATH = MODEL_DIR / "model_champion.pkl"
@@ -373,6 +409,7 @@ def predict_h1() -> Dict[str, Any]:
     recent_spread = float(df["spread"].iloc[-7:].mean())
     pred_beli = round(pred_jual - recent_spread, 2)
     pred_jual = round(pred_jual, 2)
+    FASTAPI_LATEST_PRED_IDR.set(pred_jual)
 
     active_rmse = meta.get("rmse")
     if active_rmse is None or active_rmse <= 0:
