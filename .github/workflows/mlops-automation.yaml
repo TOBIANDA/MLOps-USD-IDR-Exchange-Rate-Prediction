@@ -110,8 +110,10 @@ jobs:
           EOF
 
       - name: Execute Automated Retraining (train.py)
+        env:
+          MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI || 'sqlite:///mlflow.db' }}
         run: |
-          python train.py --data-path data/raw/usd_idr_raw.csv --tracking-uri sqlite:///mlflow.db --no-register
+          python train.py --data-path data/raw/usd_idr_raw.csv --tracking-uri "$MLFLOW_TRACKING_URI" --no-register
 
       - name: Upload training outputs artifact
         uses: actions/upload-artifact@v4
@@ -193,8 +195,10 @@ jobs:
           path: models
 
       - name: Register validated model to MLflow Staging
+        env:
+          MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI || 'sqlite:///mlflow.db' }}
         run: |
-          python src/register_staging.py --tracking-uri sqlite:///mlflow.db
+          python src/register_staging.py --tracking-uri "$MLFLOW_TRACKING_URI"
 
       - name: Publish CI/CD Summary
         run: |

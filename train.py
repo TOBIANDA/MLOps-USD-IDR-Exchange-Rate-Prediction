@@ -361,6 +361,7 @@ def run_experiment_pipeline(
             mlflow.set_tag("data.source", str(data_path.name))
             mlflow.set_tag("data.dvc_hash", dvc_hash)
             mlflow.set_tag("data.version", data_version_tag)
+            mlflow.set_tag("dataset_version", f"{data_version_tag}:{dvc_hash[:8]}")
             mlflow.set_tag("task", "USD_IDR_Exchange_Rate_Regression")
             mlflow.set_tag("author", "Tobias Andra Valentino")
             mlflow.set_tag("mlflow.runName", run_name)

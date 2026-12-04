@@ -8,11 +8,13 @@ exposing operational (latency, RPS, CPU, RAM) and model/drift/decay metrics on `
 
 from collections import deque
 import json
+import math
 import os
 from pathlib import Path
 import socket
+import statistics
 import time
-from typing import Any, Deque, Optional
+from typing import Any, Deque, Optional, Sequence
 
 from fastapi import FastAPI, Request, Response
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
@@ -70,6 +72,49 @@ NAIVE_RW_MAE_IDR = _BASELINE_CFG["naive_rw_mae_idr"]
 LK01_MAE_THRESHOLD_IDR = _BASELINE_CFG["lk01_mae_threshold_idr"]
 LK01_LATENCY_SLA_SECONDS = _BASELINE_CFG["lk01_latency_sla_seconds"]
 
+# Genuine Bank Indonesia 440-day training decile edges & proportions for PSI (Bab 11 Slide 13)
+REF_TRAIN_PSI_EDGES = (
+    16327.64,
+    16396.18,
+    16498.58,
+    16665.91,
+    16781.49,
+    16886.62,
+    17051.13,
+    17763.78,
+    17998.54,
+)
+REF_TRAIN_PSI_PROPS = (0.1, 0.1, 0.1, 0.1, 0.0977, 0.1023, 0.1, 0.1, 0.0977, 0.1023)
+
+
+def compute_psi(
+    observed: Sequence[float],
+    edges: Sequence[float] = REF_TRAIN_PSI_EDGES,
+    ref_props: Sequence[float] = REF_TRAIN_PSI_PROPS,
+) -> float:
+    """Compute Population Stability Index (PSI) of observed values vs 440-day BI baseline."""
+    n = len(observed)
+    if n == 0:
+        return 0.0
+    n_bins = len(edges) + 1
+    counts = [0] * n_bins
+    for val in observed:
+        placed = False
+        for idx, edge in enumerate(edges):
+            if val < edge:
+                counts[idx] += 1
+                placed = True
+                break
+        if not placed:
+            counts[-1] += 1
+    eps = 1e-4
+    psi = 0.0
+    for c, ref_p in zip(counts, ref_props):
+        obs_p = max(c / n, eps)
+        exp_p = max(float(ref_p), eps)
+        psi += (obs_p - exp_p) * math.log(obs_p / exp_p)
+    return round(float(psi), 4)
+
 REQUESTS_TOTAL = Counter(
     "mlflow_model_requests_total",
     "Total HTTP requests served by MLflow model container",
@@ -126,6 +171,26 @@ PREDICTION_DELTA_GAUGE = Gauge(
 INPUT_DRIFT_ZSCORE_GAUGE = Gauge(
     "mlflow_model_input_drift_zscore",
     "Absolute covariate shift z-score of jual_lag_1 vs 440-day BI training mean/std",
+    ["replica"],
+)
+INPUT_DRIFT_PSI_GAUGE = Gauge(
+    "mlflow_model_input_drift_psi",
+    "Population Stability Index (PSI) of rolling jual_lag_1 window vs 440-day BI baseline (>0.2 significant drift)",
+    ["replica"],
+)
+INPUT_ROLLING_MEAN_GAUGE = Gauge(
+    "mlflow_model_input_rolling_mean_idr",
+    "Rolling mean of incoming jual_lag_1 input feature in IDR (last 60 requests)",
+    ["replica"],
+)
+INPUT_ROLLING_MEDIAN_GAUGE = Gauge(
+    "mlflow_model_input_rolling_median_idr",
+    "Rolling median of incoming jual_lag_1 input feature in IDR (last 60 requests)",
+    ["replica"],
+)
+INPUT_ROLLING_STD_GAUGE = Gauge(
+    "mlflow_model_input_rolling_std_idr",
+    "Rolling standard deviation of incoming jual_lag_1 input feature in IDR (last 60 requests)",
     ["replica"],
 )
 PREDICTION_DRIFT_PCT_GAUGE = Gauge(
@@ -234,6 +299,7 @@ def instrument_app(app: FastAPI, replica_id: Optional[str] = None) -> FastAPI:
 
     replica = replica_id or os.getenv("REPLICA_ID") or socket.gethostname()
     rolling_errors: Deque[float] = deque(maxlen=14)
+    rolling_inputs: Deque[float] = deque(maxlen=60)
 
     EVAL_MAE_GAUGE.labels(model_version="v2").set(VALIDATED_TEST_MAE_IDR)
     EVAL_RMSE_GAUGE.labels(model_version="v2").set(VALIDATED_TEST_RMSE_IDR)
@@ -289,6 +355,18 @@ def instrument_app(app: FastAPI, replica_id: Optional[str] = None) -> FastAPI:
                     PREDICTION_DELTA_GAUGE.labels(replica=replica).set(round(pred_val - lag1_val, 4))
                     zscore = abs(lag1_val - REF_TRAIN_MEAN_IDR) / REF_TRAIN_STD_IDR
                     INPUT_DRIFT_ZSCORE_GAUGE.labels(replica=replica).set(round(zscore, 4))
+
+                    rolling_inputs.append(lag1_val)
+                    INPUT_ROLLING_MEAN_GAUGE.labels(replica=replica).set(
+                        round(float(statistics.fmean(rolling_inputs)), 2)
+                    )
+                    INPUT_ROLLING_MEDIAN_GAUGE.labels(replica=replica).set(
+                        round(float(statistics.median(rolling_inputs)), 2)
+                    )
+                    std_val = statistics.stdev(rolling_inputs) if len(rolling_inputs) >= 2 else 0.0
+                    INPUT_ROLLING_STD_GAUGE.labels(replica=replica).set(round(float(std_val), 2))
+                    if len(rolling_inputs) >= 5:
+                        INPUT_DRIFT_PSI_GAUGE.labels(replica=replica).set(compute_psi(rolling_inputs))
 
                 actual_hdr = request.headers.get("x-actual-target")
                 if actual_hdr is not None:

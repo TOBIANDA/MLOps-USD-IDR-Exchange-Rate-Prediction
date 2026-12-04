@@ -13,6 +13,28 @@ groups:
           summary: "Covariate Shift Data Drift detected on USD/IDR input (Z-Score > 2.0)"
           description: "Input feature jual_lag_1 shifted {{ $value | printf \"%.2f\" }} standard deviations away from the 440-day BI training mean (Rp16,943.60)."
 
+      - alert: USDIDRDataDriftPSIDetected
+        expr: max(mlflow_model_input_drift_psi) > 0.2
+        for: 15s
+        labels:
+          severity: warning
+          component: ml-model
+          lk_ref: LK-11-Bab11
+        annotations:
+          summary: "Population Stability Index (PSI > 0.2) indicates significant input distribution shift"
+          description: "Rolling jual_lag_1 PSI reached {{ $value | printf \"%.3f\" }} (> 0.20) against the 440-day Bank Indonesia training decile distribution."
+
+      - alert: USDIDRHighErrorRate
+        expr: (sum(rate(mlflow_model_requests_total{status!~"2.."}[2m])) / clamp_min(sum(rate(mlflow_model_requests_total[2m])), 1e-6)) > 0.05
+        for: 30s
+        labels:
+          severity: critical
+          component: serving-api
+          lk_ref: LK-11-Bab11
+        annotations:
+          summary: "Model serving HTTP error rate exceeded 5% critical threshold"
+          description: "Non-2xx HTTP error ratio is {{ $value | printf \"%.2f\" }} (> 0.05) across mlflow-model-api replicas."
+
       - alert: USDIDRModelDecayRollingMAE
         expr: avg(mlflow_model_rolling_mae_idr) > 75.0
         for: 30s

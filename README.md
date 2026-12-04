@@ -385,8 +385,8 @@ Seluruh artefak model peramalan kurs USD/IDR dikelola siklus hidupnya secara ter
 
 Setiap perubahan kode (`push` ke branch `main` atau `pull_request`) secara otomatis memicu pipeline CI/CD 4 tahap pada GitHub Actions melalui berkas konfigurasi [`.github/workflows/mlops-automation.yaml`](.github/workflows/mlops-automation.yaml):
 
-1. **Stage 1 — Automated Testing (`pytest tests/ -v`)**: Memverifikasi seluruh modul ingesti, prapemrosesan, fitur bebas kebocoran masa depan, API serving, serta aturan gerbang evaluasi (**19/19 lulus**).
-2. **Stage 2 — Automated Training (`train.py`)**: Menarik/menghidrasi dataset historis asli Bank Indonesia **475 hari bursa** yang terlacak DVC (`data/raw/usd_idr_raw.csv.dvc`, MD5 `843ba914fd623a74280ecdd5513d4a27`) dan melatih 4 kandidat model dengan pelacakan MLflow.
+1. **Stage 1 — Automated Testing (`pytest tests/ -v`)**: Memverifikasi seluruh modul ingesti, prapemrosesan, fitur bebas kebocoran masa depan, API serving (`GET /predict`, `POST /predict`, `GET /predict/h1`), gerbang evaluasi, exporter Prometheus/PSI, serta validitas sintaks YAML/JSON infrastruktur (**27/27 lulus**).
+2. **Stage 2 — Automated Training (`train.py`)**: Menarik/menghidrasi dataset historis asli Bank Indonesia **475 hari bursa** yang terlacak DVC (`data/raw/usd_idr_raw.csv.dvc`, MD5 `843ba914fd623a74280ecdd5513d4a27`) dan melatih 4 kandidat model dengan pelacakan MLflow (termasuk tag `dataset_version` dan dukungan GitHub Secrets `MLFLOW_TRACKING_URI` dengan fallback lokal `sqlite:///mlflow.db` sehingga tidak ada kredensial yang di-*hardcode*).
 3. **Stage 3 — Model Evaluation & Validation (`src/evaluate_model.py`)**: Memvalidasi kandidat model terhadap seluruh ambang batas **LK-01 Subbab 5.1** (`MAE < Rp75`, `MAPE < 0,5%`, `Directional Accuracy > 60%`) dan wajib mengungguli baseline *Naive Random Walk* (`MAE < 34.94 IDR`).
 4. **Stage 4 — Auto-Registry Update (`src/register_staging.py`)**: Apabila seluruh pemeriksaan lulus (`gate_status == PASSED`), model otomatis didaftarkan ke **MLflow Model Registry** dengan status **`Staging`** dan alias **`@staging`** disertai metadata commit Git SHA dan hash DVC. Run terverifikasi pada commit simulasi hyperparameter `7a90ed9`: [GitHub Actions Run #45017403016](https://github.com/TOBIANDA/MLOps-USD-IDR-Exchange-Rate-Prediction/actions/runs/45017403016) (**Success**, 4m 57s).
 
@@ -502,12 +502,24 @@ Untuk memantau metrik operasional dan kesehatan model secara proaktif, stack Doc
 ### A. Endpoint Observabilitas
 | Layanan | Kontainer | Port / Endpoint | Fungsi |
 | :--- | :--- | :--- | :--- |
-| **Model Serving Exporter** | `mlops-mlflow-model-api-1..3` | `http://localhost:8080/metrics` | Eksposur latensi, RPS, CPU/RAM (`psutil`), skor prediksi, Covariate Shift Z-Score, dan Rolling MAE |
+| **Model Serving Exporter** | `mlops-mlflow-model-api-1..3` | `http://localhost:8080/metrics` | Eksposur latensi, RPS, Error Rate, CPU/RAM (`psutil`), skor prediksi, statistik ringkasan fitur input (*Mean/Median/StdDev*), Covariate Shift Z-Score, PSI, dan Rolling MAE |
 | **FastAPI Metrics** | `mlops-api-service` | `http://localhost:8000/metrics` | Eksposur metrik permintaan dan latensi layanan orkestrator FastAPI |
-| **Prometheus** | `mlops-prometheus` | `http://localhost:9090` (`http://localhost:9090/targets`) | Pengambilan (*scraping*) berkala tiap 5 detik lintas 3 replika via `dns_sd_configs` pada `prometheus.yml` |
-| **Grafana Dashboard** | `mlops-grafana` | `http://localhost:3000` (User/Pass: `admin` / `admin`) | Visualisasi KPI SLA, RPS per replika, P50/P95 Latency, CPU/RAM, Data Drift Z-Score, dan Model Decay MAE |
+| **Prometheus** | `mlops-prometheus` | `http://localhost:9090` (`http://localhost:9090/targets`, `/alerts`) | Pengambilan (*scraping*) berkala tiap 5 detik lintas 3 replika via `dns_sd_configs` pada `prometheus.yml` + evaluasi 6 aturan peringatan (`alert_rules.yml`) |
+| **Grafana Dashboard** | `mlops-grafana` | `http://localhost:3000` (User/Pass: `admin` / `admin`) | Visualisasi 15 panel: KPI SLA, RPS per replika, P50/P95 Latency, HTTP Error Rate, CPU/RAM, Prediksi vs Rolling Mean/Median Input, Data Drift Z-Score & PSI, dan Model Decay MAE |
 
-### B. Menjalankan Simulasi Beban Asli Bank Indonesia Lintas 3 Replika
+### B. Makna Metrik & Justifikasi Nilai Threshold Alert (`alert_rules.yml`)
+Untuk mencegah *silent failure* sekaligus menghindari *alert fatigue* (Bab 11), setiap metrik yang dipantau memiliki definisi operasional, ambang batas terjustifikasi, dan durasi *debouncing* (`for`) sebelum peringatan berstatus `firing`:
+
+| Nama Alert / Metrik | Pilar Monitoring | Threshold & Debouncing (`for`) | Severity | Justifikasi Teknis & Bisnis |
+| :--- | :--- | :--- | :---: | :--- |
+| **`USDIDRDataDriftDetected`** (`mlflow_model_input_drift_zscore`) | Performa ML (Proxy) | `Z-Score > 2.0` selama `10s` | `warning` | Pergeseran > 2 simpangan baku dari rata-rata latih 440 hari BI (`Rp16.943,60 ± Rp617,40`) menandakan rezim kurs memasuki ekor distribusi 5% yang berisiko memicu *covariate shift* (terbukti pada data `2026-11-20` Rp18.360,35 dengan `Z = 2.29`). |
+| **`USDIDRDataDriftPSIDetected`** (`mlflow_model_input_drift_psi`) | Performa ML (Proxy) | `PSI > 0.20` selama `15s` | `warning` | Standar statistik perbankan & Bab 11: `PSI < 0.1` stabil, `0.1–0.2` pergeseran moderat, dan `PSI > 0.2` menandakan pergeseran distribusi signifikan terhadap 10 desil historis latih BI sehingga perlu investigasi/persiapan retraining. |
+| **`USDIDRModelDecayRollingMAE`** (`mlflow_model_rolling_mae_idr`) | Performa ML & Bisnis | `Rolling MAE > 75.0 IDR` selama `30s` | `critical` | Batas SLA error maksimal **LK-01 Subbab 5.1** adalah `MAE < Rp75` (lebih dari 2× error tervalidasi model `Rp32,65` dan Naive Random Walk `Rp34,94`). Debouncing `30s` mencegah false alarm akibat 1 hari volatilitas sesaat sebelum memicu *Continuous Training*. |
+| **`USDIDRHighErrorRate`** (`mlflow_model_requests_total{status!~"2.."}`) | Operasional | `Error Rate > 5%` selama `30s` | `critical` | Sesuai standar reliabilitas layanan & Bab 11 Slide 16: rasio HTTP non-2xx melampaui 5% dalam jendela 2 menit menandakan kerusakan skema payload, kegagalan model, atau beban berlebih yang membutuhkan tindakan segera. |
+| **`USDIDRHighInferenceLatencySLA`** (`mlflow_model_inference_latency_seconds`) | Operasional | `P95 Latency > 0.100s` (`100 ms`) selama `30s` | `warning` | Memenuhi SLA inferensi *online real-time* **LK-01** (`< 100 ms`). Durasi `30s` menyaring lonjakan sesaat (*cold start*) sebelum memberi sinyal *horizontal scale-up* replika. |
+| **`MLflowModelReplicaDown`** (`up{job="mlflow-model-api"}`) | Operasional | `Active Replicas < 3` selama `15s` | `critical` | Menjamin *High Availability* dan kapasitas *load balancing* 3 replika sesuai arsitektur **LK-10**; penurunan replika aktif segera memberi peringatan kegagalan kontainer. |
+
+### C. Menjalankan Simulasi Beban Asli Bank Indonesia Lintas 3 Replika
 1. **Bangun dan nyalakan 8 kontainer layanan beserta monitoring stack**:
    ```bash
    docker compose up -d --build

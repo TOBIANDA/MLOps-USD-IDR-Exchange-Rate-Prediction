@@ -71,6 +71,9 @@ def test_mlflow_metrics_endpoint_exposes_operational_and_drift_series():
         "mlflow_model_prediction_idr",
         "mlflow_model_input_jual_lag1_idr",
         "mlflow_model_input_drift_zscore",
+        "mlflow_model_input_rolling_mean_idr",
+        "mlflow_model_input_rolling_median_idr",
+        "mlflow_model_input_rolling_std_idr",
         "mlflow_model_rolling_mae_idr",
         "mlflow_model_lk01_mae_threshold_idr",
     ]
@@ -163,6 +166,8 @@ def test_observability_and_pipeline_configs_valid():
     alert_names = {r["alert"] for r in alerts["groups"][0]["rules"]}
     assert {
         "USDIDRDataDriftDetected",
+        "USDIDRDataDriftPSIDetected",
+        "USDIDRHighErrorRate",
         "USDIDRModelDecayRollingMAE",
         "USDIDRHighInferenceLatencySLA",
         "MLflowModelReplicaDown",
@@ -174,4 +179,21 @@ def test_observability_and_pipeline_configs_valid():
     dash = json.loads(
         Path("grafana/dashboards/mlops_usd_idr_observability.json").read_text(encoding="utf-8")
     )
-    assert len(dash["panels"]) == 13
+    assert len(dash["panels"]) == 15
+
+
+def test_psi_computation_and_exporter_updates_after_five_samples():
+    from src.monitoring.mlflow_metrics_app import compute_psi
+
+    # Shifted values well above 17,998.54 top decile edge -> PSI > 0.2
+    shifted_psi = compute_psi([18300.0, 18320.0, 18340.0, 18350.0, 18360.35])
+    assert shifted_psi > 0.2
+
+    test_app = _create_dummy_scoring_app("test-replica-psi")
+    client = TestClient(test_app)
+    for val in (18300.0, 18320.0, 18340.0, 18350.0, 18360.35):
+        r = client.post("/invocations", json={"dataframe_records": [{"jual_lag_1": val}]})
+        assert r.status_code == 200
+    body = client.get("/metrics").text
+    assert 'mlflow_model_input_drift_psi{replica="test-replica-psi"}' in body
+    assert 'mlflow_model_input_rolling_mean_idr{replica="test-replica-psi"}' in body

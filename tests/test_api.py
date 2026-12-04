@@ -41,3 +41,23 @@ def test_api_predict():
     data = res.json()
     assert "prediction" in data
     assert data["prediction"]["kurs_jual"] > 10000.0, "Kurs USD should be realistic value (> 10000 IDR)"
+
+
+def test_api_post_predict():
+    payload = {
+        "features": {
+            "jual_lag_1": 18360.35,
+            "jual_lag_2": 18343.26,
+            "jual_lag_3": 18355.32,
+            "jual_lag_5": 18309.09,
+            "jual_ma_3": 18352.98,
+            "jual_ma_5": 18341.85,
+            "jual_diff_1": 17.09,
+            "day_of_week": 4.0,
+            "spread_lag_1": 182.7,
+        }
+    }
+    res = client.post("/predict", json=payload)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["prediction"] > 10000.0

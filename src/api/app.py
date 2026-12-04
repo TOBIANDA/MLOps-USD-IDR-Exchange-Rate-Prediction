@@ -436,6 +436,68 @@ def predict_h1() -> Dict[str, Any]:
     }
 
 
+@app.post("/predict", tags=["Inference"])
+def predict_from_payload(payload: dict):
+    """
+    POST /predict endpoint (LK-07 Bab 07 Slide 14/18 standard):
+    Accepts JSON feature dict (`{"features": {...}}` or direct feature keys) and returns H+1 USD/IDR prediction.
+    """
+    model, meta = get_serving_model(force_reload=False)
+    model_features = getattr(model, "feature_names_in_", None)
+    expected_cols = list(model_features) if model_features is not None else list(INFERENCE_FEATURE_COLS)
+
+    raw_features = payload.get("features", payload) if isinstance(payload, dict) else {}
+    if isinstance(raw_features, list):
+        if len(raw_features) == len(expected_cols):
+            row_dict = dict(zip(expected_cols, [float(v) for v in raw_features]))
+        elif len(raw_features) == len(INFERENCE_FEATURE_COLS):
+            base_map = dict(zip(INFERENCE_FEATURE_COLS, [float(v) for v in raw_features]))
+            row_dict = {
+                c: base_map.get(c, base_map.get("jual_lag_1", 0.0) if "std" not in c else 0.0)
+                for c in expected_cols
+            }
+        else:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Expected {len(expected_cols)} features in order: {expected_cols}",
+            )
+    elif isinstance(raw_features, dict) and raw_features:
+        if all(c in raw_features for c in expected_cols):
+            row_dict = {c: float(raw_features[c]) for c in expected_cols}
+        elif all(c in raw_features for c in INFERENCE_FEATURE_COLS):
+            row_dict = {
+                c: float(raw_features[c])
+                if c in raw_features
+                else (0.0 if "std" in c else float(raw_features["jual_lag_1"]))
+                for c in expected_cols
+            }
+        else:
+            missing = [c for c in INFERENCE_FEATURE_COLS if c not in raw_features]
+            raise HTTPException(status_code=422, detail=f"Missing required features: {missing}")
+    else:
+        raise HTTPException(status_code=422, detail="Provide 'features' as a feature dict or feature list.")
+
+    df_in = pd.DataFrame([row_dict])[expected_cols]
+    metadata = getattr(model, "metadata", None)
+    if metadata is not None and hasattr(metadata, "get_input_schema"):
+        input_schema = metadata.get_input_schema()
+        if input_schema is not None and hasattr(input_schema, "inputs"):
+            for col_spec in input_schema.inputs:
+                col_name = getattr(col_spec, "name", None)
+                col_type = getattr(col_spec, "type", None)
+                if col_name and col_name in df_in.columns and hasattr(col_type, "to_numpy"):
+                    df_in[col_name] = df_in[col_name].astype(col_type.to_numpy())
+    pred_jual = round(float(model.predict(df_in)[0]), 2)
+    FASTAPI_LATEST_PRED_IDR.set(pred_jual)
+    return {
+        "currency": "USD/IDR",
+        "horizon": "H+1 (Next Business Day)",
+        "prediction": pred_jual,
+        "model_version": meta.get("version") or "v1.0.0-champion",
+        "model_source": meta.get("source"),
+    }
+
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8000)
